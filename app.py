@@ -72,21 +72,25 @@ PLATFORM_BY_KEY = {p[0]: p for p in PLATFORMS}
 PENDING = {}
 
 
+STYLES = ["success", "danger", "primary"]
+
+
 def menu_kb():
-    rows, row = [], []
-    for key, label, *_ in PLATFORMS:
-        row.append({"text": label, "callback_data": f"p|{key}"})
+    rows, row, ri = [], [], 0
+    for key, label, name, hosts, note in PLATFORMS:
+        style = "danger" if note else STYLES[ri % 3]
+        row.append({"text": label, "callback_data": f"p|{key}", "style": style})
         if len(row) == 2:
             rows.append(row)
-            row = []
+            row, ri = [], ri + 1
     if row:
         rows.append(row)
-    rows.append([{"text": "ℹ️ مساعدة", "callback_data": "help"}])
+    rows.append([{"text": "ℹ️ مساعدة", "callback_data": "help", "style": "primary"}])
     return {"inline_keyboard": rows}
 
 
 def back_kb():
-    return {"inline_keyboard": [[{"text": "🔙 رجوع للقائمة", "callback_data": "menu"}]]}
+    return {"inline_keyboard": [[{"text": "🔙 رجوع للقائمة", "callback_data": "menu", "style": "primary"}]]}
 
 
 def platform_for(url):
@@ -370,7 +374,7 @@ def quality_menu(token, info):
             label = f"{h}p"
             if est:
                 label += f" · {fmt_bytes(est)}"
-            row.append({"text": label, "callback_data": f"d|{token}|{h}"})
+            row.append({"text": label, "callback_data": f"d|{token}|{h}", "style": "primary"})
         if len(row) == 2:
             rows.append(row)
             row = []
@@ -378,10 +382,10 @@ def quality_menu(token, info):
         rows.append(row)
     a = audio_size(info)
     rows.append([{"text": f"🎧 صوت فقط{' · ' + fmt_bytes(a) if a else ''}",
-                  "callback_data": f"d|{token}|audio"}])
+                  "callback_data": f"d|{token}|audio", "style": "success"}])
     if not heights:
-        rows = [[{"text": "⬇️ أفضل جودة متاحة", "callback_data": f"d|{token}|1080"}],
-                [{"text": "🎧 صوت فقط", "callback_data": f"d|{token}|audio"}]]
+        rows = [[{"text": "⬇️ أفضل جودة متاحة", "callback_data": f"d|{token}|1080", "style": "primary"}],
+                [{"text": "🎧 صوت فقط", "callback_data": f"d|{token}|audio", "style": "success"}]]
     return {"inline_keyboard": rows}, heights
 
 
@@ -630,6 +634,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "uptime": int(time.time() - START),
                         "ytdlp": yt_dlp.version.__version__, "stats": STATS,
                         "webhook_path": f"/tg/{SECRET[:6]}***", "limit_mb": LIMIT // (1024 * 1024)})
+            return
+        if u.path == f"/tg/{SECRET}/menu":
+            self._json({"text": MENU_TEXT, "reply_markup": menu_kb()})
             return
         if u.path == f"/tg/{SECRET}/extractors":
             out = subprocess.run(["yt-dlp", "--list-extractors"], capture_output=True, text=True)
