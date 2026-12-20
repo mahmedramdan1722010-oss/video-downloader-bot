@@ -195,6 +195,7 @@ def expand_url(url):
 
 
 def probe(url):
+    url = expand_url(url)
     last = None
     for extra in variants(url):
         opts = dict(COMMON)
@@ -474,24 +475,14 @@ def send_photos(chat_id, urls, caption):
 def handle_link(chat_id, url):
     STATS["probes"] += 1
     note(chat_id, "link", url)
-    expanded = expand_url(url)
-    if expanded != url:
-        note(chat_id, "expanded", expanded)
-        url = expanded
+    url = expand_url(url)
+    note(chat_id, "expanded", url)
     mid = send(chat_id, "بقرأ اللينك...")
     if re.search(r"tiktok\.com/@[^/]+/photo/", url):
         note(chat_id, "photo_post", url)
-        mid = send(chat_id, "📷 بوست صور — بنزّل الصور...")
-        imgs = tiktok_images(url)
-        if imgs:
-            n = send_photos(chat_id, imgs, "📷 " + str(len(imgs)) + " صورة")
-            if mid:
-                edit(chat_id, mid, ("✅ " + str(n) + " صورة") if n else "⚠️ تليجرام رفض الصور")
-            STATS["sent"] += 1 if n else 0
-        else:
-            if mid:
-                edit(chat_id, mid, "⚠️ ده بوست صور في تيك توك ومقدرتش أوصل للصور.\n"
-                                   "جرّب تبعت لينك فيديو تيك توك نفسه.")
+        send(chat_id, "📷 اللينك ده بوست صور (سلايد شو) في تيك توك، مش فيديو.\n"
+                     "yt-dlp مش بيدعم بوستات الصور في تيك توك دلوقتي، فمش هقدر أنزّله.\n"
+                     "لو عايز فيديو، ابعت لينك فيديو تيك توك نفسه.")
         return
     try:
         info = probe(url)
@@ -741,43 +732,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if u.path == f"/tg/{SECRET}/photo":
             q = parse_qs(u.query)
-            url = (q.get("url") or [""])[0]
-            imgs = tiktok_images(url)
-            dbg = {}
-            try:
-                rr = requests.get(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}, timeout=30)
-                dbg["status"] = rr.status_code
-                dbg["len"] = len(rr.text)
-                mm = re.search(r'id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', rr.text, re.S)
-                dbg["has_blob"] = bool(mm)
-                if mm:
-                    dd = json.loads(mm.group(1))
-                    dbg["scope_keys"] = list((dd.get("__DEFAULT_SCOPE__") or {}).keys())[:12]
-                vid = re.search(r"/(?:photo|video)/(\d+)", url)
-                if vid:
-                    q = {"aweme_id": vid.group(1), "device_platform": "android", "os": "android",
-                         "aid": "1233", "app_name": "musical_ly", "version_code": "350103",
-                         "version_name": "35.1.3", "manifest_version_code": "2023501030",
-                         "device_id": "7311111111111111111", "iid": "7311111111111111112",
-                         "channel": "googleplay", "language": "en", "region": "US",
-                         "os_version": "13", "device_type": "Pixel 7", "resolution": "1080*2400"}
-                    rr2 = requests.get("https://api22-normal-c-useast2a.tiktokv.com/aweme/v1/feed/",
-                                       params=q, timeout=30,
-                                       headers={"User-Agent": "com.zhiliaoapp.musically/2023501030 (Linux; U; Android 13; en_US; Pixel 7) Cronet/58.0.2991.0"})
-                    dbg["api_status"] = rr2.status_code
-                    dbg["api_len"] = len(rr2.content)
-                    try:
-                        jj = rr2.json()
-                        dbg["api_keys"] = list(jj.keys())[:8]
-                        al = jj.get("aweme_list") or []
-                        dbg["aweme_n"] = len(al)
-                        if al:
-                            dbg["has_image_post"] = bool(al[0].get("image_post_info"))
-                    except Exception as ex2:
-                        dbg["api_json_err"] = str(ex2)[:120]
-            except Exception as ex:
-                dbg["err"] = str(ex)[:200]
-            self._json({"count": len(imgs), "first": imgs[:1], "debug": dbg})
+            imgs = tiktok_images((q.get("url") or [""])[0])
+            self._json({"count": len(imgs)})
             return
         if u.path == f"/tg/{SECRET}/menu":
             self._json({"text": MENU_TEXT, "reply_markup": menu_kb()})
