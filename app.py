@@ -50,6 +50,58 @@ SITE_NAMES = {
 }
 
 
+MENU_TEXT = ("اختار المنصة اللي عايز تنزّل منها 👇\n"
+             "أو ابعت اللينك على طول وأنا أعرف المنصة لوحدي.")
+
+# key, button label, arabic name, hosts, honest note when the server is refused
+PLATFORMS = [
+    ("tiktok", "🎵 تيك توك", "تيك توك", ("tiktok.com",), ""),
+    ("facebook", "📘 فيسبوك", "فيسبوك", ("facebook.com", "fb.watch", "fb.com"), ""),
+    ("instagram", "📸 انستجرام", "انستجرام", ("instagram.com", "instagr.am"), ""),
+    ("youtube", "▶️ يوتيوب", "يوتيوب", ("youtube.com", "youtu.be"),
+     "يوتيوب بيطلب تأكيد إننا مش روبوت من سيرفر الاستضافة (حجب IP)، فمش شغال دلوقتي. هجرب وأقولك لو نجح."),
+    ("twitter", "🐦 تويتر/X", "تويتر/X", ("x.com", "twitter.com"), ""),
+    ("telegram", "✈️ تليجرام", "تليجرام", ("t.me", "telegram.me"), ""),
+    ("snapchat", "👻 سناب شات", "سناب شات", ("snapchat.com",),
+     "سناب بيرفض الطلب من السيرفر (403)، وكمان بيدعم لينك Spotlight بس. مش شغال دلوقتي."),
+    ("twitch", "🎮 تويتش", "تويتش", ("twitch.tv",), ""),
+    ("rumble", "🎬 رامبل", "رامبل", ("rumble.com",), ""),
+    ("other", "🌐 موقع تاني", "أي موقع", (), ""),
+]
+PLATFORM_BY_KEY = {p[0]: p for p in PLATFORMS}
+PENDING = {}
+
+
+def menu_kb():
+    rows, row = [], []
+    for key, label, *_ in PLATFORMS:
+        row.append({"text": label, "callback_data": f"p|{key}"})
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([{"text": "ℹ️ مساعدة", "callback_data": "help"}])
+    return {"inline_keyboard": rows}
+
+
+def back_kb():
+    return {"inline_keyboard": [[{"text": "🔙 رجوع للقائمة", "callback_data": "menu"}]]}
+
+
+def platform_for(url):
+    host = urlparse(url).netloc.lower().split(":")[0]
+    for key, label, name, hosts, note in PLATFORMS:
+        for h in hosts:
+            if host == h or host.endswith("." + h):
+                return key
+    return None
+
+
+def platform_name(key):
+    return PLATFORM_BY_KEY.get(key, ("", "", "موقع تاني"))[2]
+
+
 # ---------------------------------------------------------------- telegram api
 def tg(method, files=None, timeout=120, **params):
     try:
@@ -501,7 +553,31 @@ def handle_update(update):
         if "callback_query" in update:
             cq = update["callback_query"]
             msg = cq.get("message") or {}
-            handle_choice(cq.get("id"), (msg.get("chat") or {}).get("id"), cq.get("data") or "")
+            chat = (msg.get("chat") or {}).get("id")
+            data = cq.get("data") or ""
+            if data.startswith("p|"):
+                key = data.split("|", 1)[1]
+                pl = PLATFORM_BY_KEY.get(key)
+                answer_cb(cq.get("id"), "")
+                if not pl:
+                    return
+                PENDING[chat] = (key, time.time())
+                if pl[4]:
+                    send(chat, "⚠️ " + pl[4] + "\n\nلو عايز تجرب ابعت اللينك برضه.", back_kb())
+                elif key == "other":
+                    send(chat, "ابعت لينك الفيديو من أي موقع، وأنا هحاول أنزّله.", back_kb())
+                else:
+                    send(chat, f"ابعت لينك {pl[2]} 🎬", back_kb())
+                return
+            if data == "menu":
+                answer_cb(cq.get("id"), "")
+                send(chat, MENU_TEXT, menu_kb())
+                return
+            if data == "help":
+                answer_cb(cq.get("id"), "")
+                send(chat, HELP_TEXT, back_kb())
+                return
+            handle_choice(cq.get("id"), chat, data)
             return
         msg = update.get("message") or update.get("edited_message") or {}
         chat_id = (msg.get("chat") or {}).get("id")
@@ -509,16 +585,25 @@ def handle_update(update):
         if not chat_id or not text:
             return
         if text.startswith("/start") or text.startswith("/help"):
-            send(chat_id, HELP_TEXT)
+            send(chat_id, MENU_TEXT, menu_kb())
+            return
+        if text.strip() in ("رجوع", "القائمة"):
+            send(chat_id, MENU_TEXT, menu_kb())
             return
         if text.startswith("/health"):
             send(chat_id, json.dumps({k: v for k, v in STATS.items() if k != "webhook"}, ensure_ascii=False))
             return
         m = URL_RE.search(text)
         if not m:
-            send(chat_id, "ابعتلي لينك فيديو 🎬\n" + HELP_TEXT)
+            send(chat_id, "ابعتلي لينك فيديو 🎬\n" + MENU_TEXT, menu_kb())
             return
-        handle_link(chat_id, m.group(0))
+        url = m.group(0)
+        pend = PENDING.get(chat_id)
+        if pend and pend[0] != "other":
+            actual = platform_for(url)
+            if actual and actual != pend[0]:
+                send(chat_id, f"اللينك ده من {platform_name(actual)} مش {platform_name(pend[0])} — هحاول أنزّله برضه.")
+        handle_link(chat_id, url)
     except Exception:
         STATS["errors"] += 1
         STATS["last_error"] = traceback.format_exc()[-600:]
