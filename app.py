@@ -415,6 +415,62 @@ def quality_menu(token, info):
     return {"inline_keyboard": rows}, heights
 
 
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/131.0 Safari/537.36")
+
+
+def tiktok_images(url):
+    try:
+        r = requests.get(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"},
+                         timeout=30)
+        m = re.search(r'id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', r.text, re.S)
+        if not m:
+            return []
+        data = json.loads(m.group(1))
+        item = None
+        for v in (data.get("__DEFAULT_SCOPE__") or {}).values():
+            if isinstance(v, dict) and isinstance(v.get("itemInfo"), dict):
+                item = v["itemInfo"].get("itemStruct")
+                if item:
+                    break
+        if not item:
+            return []
+        out = []
+        for img in ((item.get("imagePost") or {}).get("images") or []):
+            di = img.get("imageURL") or img.get("displayImage") or {}
+            lst = di.get("urlList") or []
+            if lst:
+                out.append(lst[0])
+        return out
+    except Exception:
+        return []
+
+
+def send_photos(chat_id, urls, caption):
+    ok = 0
+    for i in range(0, len(urls), 10):
+        batch = urls[i:i + 10]
+        files, media = {}, []
+        for j, u in enumerate(batch):
+            try:
+                c = requests.get(u, headers={"User-Agent": UA}, timeout=90).content
+            except Exception:
+                continue
+            if not c or len(c) > 9 * 1024 * 1024:
+                continue
+            name = f"p{j}.jpg"
+            files[name] = c
+            media.append({"type": "photo", "media": f"attach://{name}"})
+        if not media:
+            continue
+        params = {"chat_id": chat_id, "media": json.dumps(media)}
+        if i == 0:
+            params["caption"] = caption[:1000]
+        if tg("sendMediaGroup", files=files, timeout=300, **params):
+            ok += len(media)
+    return ok
+
+
 def handle_link(chat_id, url):
     STATS["probes"] += 1
     note(chat_id, "link", url)
@@ -425,8 +481,17 @@ def handle_link(chat_id, url):
     mid = send(chat_id, "بقرأ اللينك...")
     if re.search(r"tiktok\.com/@[^/]+/photo/", url):
         note(chat_id, "photo_post", url)
-        send(chat_id, "📷 اللينك ده بوست صور (سلايد شو) في تيك توك، مش فيديو — وده مش مدعوم دلوقتي.\n"
-                     "لو عايز أنزّل الفيديو، ابعت لينك فيديو تيك توك نفسه.")
+        mid = send(chat_id, "📷 بوست صور — بنزّل الصور...")
+        imgs = tiktok_images(url)
+        if imgs:
+            n = send_photos(chat_id, imgs, "📷 " + str(len(imgs)) + " صورة")
+            if mid:
+                edit(chat_id, mid, ("✅ " + str(n) + " صورة") if n else "⚠️ تليجرام رفض الصور")
+            STATS["sent"] += 1 if n else 0
+        else:
+            if mid:
+                edit(chat_id, mid, "⚠️ ده بوست صور في تيك توك ومقدرتش أوصل للصور.\n"
+                                   "جرّب تبعت لينك فيديو تيك توك نفسه.")
         return
     try:
         info = probe(url)
@@ -673,6 +738,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "recent": RECENT[-10:], "uptime": int(time.time() - START),
                         "ytdlp": yt_dlp.version.__version__, "stats": STATS,
                         "webhook_path": f"/tg/{SECRET[:6]}***", "limit_mb": LIMIT // (1024 * 1024)})
+            return
+        if u.path == f"/tg/{SECRET}/photo":
+            q = parse_qs(u.query)
+            url = (q.get("url") or [""])[0]
+            imgs = tiktok_images(url)
+            self._json({"count": len(imgs), "first": imgs[:1]})
             return
         if u.path == f"/tg/{SECRET}/menu":
             self._json({"text": MENU_TEXT, "reply_markup": menu_kb()})
