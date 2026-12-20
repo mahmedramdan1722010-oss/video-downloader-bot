@@ -753,6 +753,28 @@ class Handler(BaseHTTPRequestHandler):
                 if mm:
                     dd = json.loads(mm.group(1))
                     dbg["scope_keys"] = list((dd.get("__DEFAULT_SCOPE__") or {}).keys())[:12]
+                vid = re.search(r"/(?:photo|video)/(\d+)", url)
+                if vid:
+                    q = {"aweme_id": vid.group(1), "device_platform": "android", "os": "android",
+                         "aid": "1233", "app_name": "musical_ly", "version_code": "350103",
+                         "version_name": "35.1.3", "manifest_version_code": "2023501030",
+                         "device_id": "7311111111111111111", "iid": "7311111111111111112",
+                         "channel": "googleplay", "language": "en", "region": "US",
+                         "os_version": "13", "device_type": "Pixel 7", "resolution": "1080*2400"}
+                    rr2 = requests.get("https://api22-normal-c-useast2a.tiktokv.com/aweme/v1/feed/",
+                                       params=q, timeout=30,
+                                       headers={"User-Agent": "com.zhiliaoapp.musically/2023501030 (Linux; U; Android 13; en_US; Pixel 7) Cronet/58.0.2991.0"})
+                    dbg["api_status"] = rr2.status_code
+                    dbg["api_len"] = len(rr2.content)
+                    try:
+                        jj = rr2.json()
+                        dbg["api_keys"] = list(jj.keys())[:8]
+                        al = jj.get("aweme_list") or []
+                        dbg["aweme_n"] = len(al)
+                        if al:
+                            dbg["has_image_post"] = bool(al[0].get("image_post_info"))
+                    except Exception as ex2:
+                        dbg["api_json_err"] = str(ex2)[:120]
             except Exception as ex:
                 dbg["err"] = str(ex)[:200]
             self._json({"count": len(imgs), "first": imgs[:1], "debug": dbg})
