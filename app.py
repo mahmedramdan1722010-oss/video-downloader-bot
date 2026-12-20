@@ -78,7 +78,7 @@ STYLES = ["success", "danger", "primary"]
 def menu_kb():
     rows, row, ri = [], [], 0
     for key, label, name, hosts, note in PLATFORMS:
-        style = "danger" if note else STYLES[ri % 3]
+        style = "danger" if note else ("success" if ri % 2 == 0 else "primary")
         row.append({"text": label, "callback_data": f"p|{key}", "style": style})
         if len(row) == 2:
             rows.append(row)
