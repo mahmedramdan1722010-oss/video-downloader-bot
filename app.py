@@ -542,8 +542,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/health" or u.path == "/":
-            self._json({"ok": True, "uptime": int(time.time() - START), "stats": STATS,
+            self._json({"ok": True, "uptime": int(time.time() - START),
+                        "ytdlp": yt_dlp.version.__version__, "stats": STATS,
                         "webhook_path": f"/tg/{SECRET[:6]}***", "limit_mb": LIMIT // (1024 * 1024)})
+            return
+        if u.path == f"/tg/{SECRET}/extractors":
+            out = subprocess.run(["yt-dlp", "--list-extractors"], capture_output=True, text=True)
+            names = [l.strip() for l in out.stdout.splitlines() if l.strip()]
+            self._json({"version": yt_dlp.version.__version__, "count": len(names), "extractors": names})
             return
         if u.path == f"/tg/{SECRET}/selftest":
             q = parse_qs(u.query)
