@@ -743,7 +743,19 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             url = (q.get("url") or [""])[0]
             imgs = tiktok_images(url)
-            self._json({"count": len(imgs), "first": imgs[:1]})
+            dbg = {}
+            try:
+                rr = requests.get(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}, timeout=30)
+                dbg["status"] = rr.status_code
+                dbg["len"] = len(rr.text)
+                mm = re.search(r'id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', rr.text, re.S)
+                dbg["has_blob"] = bool(mm)
+                if mm:
+                    dd = json.loads(mm.group(1))
+                    dbg["scope_keys"] = list((dd.get("__DEFAULT_SCOPE__") or {}).keys())[:12]
+            except Exception as ex:
+                dbg["err"] = str(ex)[:200]
+            self._json({"count": len(imgs), "first": imgs[:1], "debug": dbg})
             return
         if u.path == f"/tg/{SECRET}/menu":
             self._json({"text": MENU_TEXT, "reply_markup": menu_kb()})
