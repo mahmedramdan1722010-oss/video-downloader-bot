@@ -423,6 +423,11 @@ def handle_link(chat_id, url):
         note(chat_id, "expanded", expanded)
         url = expanded
     mid = send(chat_id, "بقرأ اللينك...")
+    if re.search(r"tiktok\.com/@[^/]+/photo/", url):
+        note(chat_id, "photo_post", url)
+        send(chat_id, "📷 اللينك ده بوست صور (سلايد شو) في تيك توك، مش فيديو — وده مش مدعوم دلوقتي.\n"
+                     "لو عايز أنزّل الفيديو، ابعت لينك فيديو تيك توك نفسه.")
+        return
     try:
         info = probe(url)
     except Exception as e:
@@ -708,6 +713,11 @@ class Handler(BaseHTTPRequestHandler):
                     out["download_error"] = clean_err(str(e))
                 finally:
                     shutil.rmtree(outdir, ignore_errors=True)
+                try:
+                    kb, _ = quality_menu("test", info)
+                    out["menu"] = [b["text"] for row in kb["inline_keyboard"] for b in row]
+                except Exception:
+                    pass
                 out["seconds"] = round(time.time() - t0, 1)
                 self._json(out)
             except Exception as e:
