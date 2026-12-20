@@ -27,6 +27,14 @@ START = time.time()
 
 STATS = {"updates": 0, "probes": 0, "downloads": 0, "sent": 0, "errors": 0,
          "last_error": None, "last_update_at": None, "webhook": None}
+RECENT = []
+
+
+def note(chat, kind, detail, result=""):
+    with LOCK:
+        RECENT.append({"ts": time.strftime("%H:%M:%S", time.gmtime()), "chat": str(chat),
+                       "kind": kind, "detail": (detail or "")[:120], "result": (result or "")[:160]})
+        del RECENT[:-15]
 JOBS = {}
 LOCK = threading.Lock()
 SEM = threading.Semaphore(2)
@@ -391,11 +399,13 @@ def quality_menu(token, info):
 
 def handle_link(chat_id, url):
     STATS["probes"] += 1
+    note(chat_id, "link", url)
     mid = send(chat_id, "بقرأ اللينك...")
     try:
         info = probe(url)
     except Exception as e:
         msg = explain_error(clean_err(str(e)))
+        note(chat_id, "probe_fail", url, clean_err(str(e))[:120])
         if mid:
             edit(chat_id, mid, msg)
         else:
@@ -588,6 +598,7 @@ def handle_update(update):
         text = msg.get("text") or msg.get("caption") or ""
         if not chat_id or not text:
             return
+        note(chat_id, "text", text)
         if text.startswith("/start") or text.startswith("/help"):
             send(chat_id, MENU_TEXT, menu_kb())
             return
@@ -631,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/health" or u.path == "/":
-            self._json({"ok": True, "uptime": int(time.time() - START),
+            self._json({"ok": True, "recent": RECENT[-10:], "uptime": int(time.time() - START),
                         "ytdlp": yt_dlp.version.__version__, "stats": STATS,
                         "webhook_path": f"/tg/{SECRET[:6]}***", "limit_mb": LIMIT // (1024 * 1024)})
             return
