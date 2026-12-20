@@ -175,6 +175,25 @@ def clean_err(msg):
     return msg[:400]
 
 
+SHORT_HOSTS = ("vt.tiktok.com", "vm.tiktok.com", "t.co", "fb.watch", "instagr.am", "tiktok.com/t/")
+
+
+def expand_url(url):
+    host = urlparse(url).netloc.lower()
+    if not (host in SHORT_HOSTS or any(h in url for h in SHORT_HOSTS)):
+        return url
+    try:
+        r = requests.get(url, allow_redirects=True, stream=True, timeout=20,
+                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                                "Chrome/131.0 Safari/537.36"})
+        final = r.url or url
+        r.close()
+        return final
+    except Exception:
+        return url
+
+
 def probe(url):
     last = None
     for extra in variants(url):
@@ -247,6 +266,8 @@ def run_download(url, height, outdir, on_progress):
     """Download at (at most) `height`; returns (filepath, info)."""
     if height == "audio":
         fmt = "ba/b"
+    elif height == "best":
+        fmt = "bv*+ba/b"
     else:
         fmt = (f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]/bv*[height<={height}]+ba/"
                f"b[height<={height}]/bv*+ba/b")
@@ -372,34 +393,35 @@ def fit_files(path, dur, is_audio):
 # ---------------------------------------------------------------- bot logic
 def quality_menu(token, info):
     sizes = approx_size(info)
-    heights = sorted(h for h in sizes if h and h <= 2160)
-    dur = info.get("duration") or 0
-    rows = []
-    row = []
-    for h in [1080, 720, 480, 360]:
-        if h in heights or (h == 720 and not heights):
-            est = sizes.get(h, 0) + audio_size(info) if sizes else 0
-            label = f"{h}p"
-            if est:
-                label += f" · {fmt_bytes(est)}"
-            row.append({"text": label, "callback_data": f"d|{token}|{h}", "style": "primary"})
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
+    heights = sorted({h for h in sizes if h and h <= 2160}, reverse=True)
     a = audio_size(info)
+    rows = []
+    if heights:
+        pick = heights[:4]
+        row = []
+        for h in pick:
+            label = f"{h}p · {fmt_bytes(sizes[h] + a)}" if sizes.get(h) else f"{h}p"
+            row.append({"text": label, "callback_data": f"d|{token}|{h}", "style": "primary"})
+            if len(row) == 2:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+    else:
+        rows.append([{"text": "⬇️ أفضل جودة متاحة", "callback_data": f"d|{token}|best",
+                      "style": "primary"}])
     rows.append([{"text": f"🎧 صوت فقط{' · ' + fmt_bytes(a) if a else ''}",
                   "callback_data": f"d|{token}|audio", "style": "success"}])
-    if not heights:
-        rows = [[{"text": "⬇️ أفضل جودة متاحة", "callback_data": f"d|{token}|1080", "style": "primary"}],
-                [{"text": "🎧 صوت فقط", "callback_data": f"d|{token}|audio", "style": "success"}]]
     return {"inline_keyboard": rows}, heights
 
 
 def handle_link(chat_id, url):
     STATS["probes"] += 1
     note(chat_id, "link", url)
+    expanded = expand_url(url)
+    if expanded != url:
+        note(chat_id, "expanded", expanded)
+        url = expanded
     mid = send(chat_id, "بقرأ اللينك...")
     try:
         info = probe(url)
@@ -550,7 +572,8 @@ def explain_error(msg):
         return ("⚠️ الموقع ده محتاج تسجيل دخول أو الفيديو مش عام.\n"
                 "اتأكد إن اللينك متاح من غير تسجيل دخول وجرّب تاني.")
     if "unsupported url" in m or "no suitable" in m:
-        return "⚠️ اللينك ده مش مدعوم. ابعت لينك الفيديو نفسه (مش صفحة البروفايل)."
+        return ("⚠️ yt-dlp مش عارف يقرا اللينك ده.\n"
+                "لو اللينك من تطبيق (Share ← Copy link) جرّب تفتحه في المتصفح وتاخد اللينك الكامل من شريط العنوان.")
     if "unavailable" in m or "404" in m or "not found" in m:
         return "⚠️ الفيديو مش موجود أو اتحذف. اتأكد من اللينك."
     if "timed out" in m or "timeout" in m:
